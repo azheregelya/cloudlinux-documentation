@@ -341,6 +341,80 @@ CloudLinux Isolates user mode toggled to 'deny_all'.
 
 ***
 
+#### Locking CloudLinux Isolates
+
+Locking keeps CloudLinux Isolates of an account in the administrator's hands. A locked user cannot enable or disable isolation for their own domains, either with `isolatectl` or from the PHP Selector page in the control panel: such a request changes nothing, reloads no web server, and answers that isolation is managed by the hosting provider. In the control panel, the isolation toggles are shown read-only.
+
+Locking does not change isolation. Domains that are isolated stay isolated, `--isolates-list` still reports them, and the administrator's own commands (`--isolates-enable`, `--isolates-disable`, `--isolates-regenerate`) work as before for a locked user.
+
+:::tip Note
+Locking requires cagefs 7.6.61-1 and lvemanager 7.11.66-1 or later.
+:::
+
+##### Lock CloudLinux Isolates for a Specific User
+
+```
+cagefsctl --isolates-lock <username> [<username2> ...]
+cagefsctl --isolates-unlock <username> [<username2> ...]
+```
+
+`--isolates-lock` locks CloudLinux Isolates for one or more users, and `--isolates-unlock` lets them manage it again.
+
+**Example:**
+
+```
+# cagefsctl --isolates-lock john
+CloudLinux Isolates was locked for user(s): john
+
+# cagefsctl --isolates-unlock john
+CloudLinux Isolates was unlocked for user(s): john
+```
+
+**Notes:**
+
+* While all users are locked (see below), `--isolates-unlock <username>` exits with an error: use `--isolates-unlock-all`
+* An account rename keeps the lock
+
+***
+
+##### Lock CloudLinux Isolates for All Users
+
+```
+cagefsctl --isolates-lock-all
+cagefsctl --isolates-unlock-all
+```
+
+`--isolates-lock-all` locks CloudLinux Isolates for every user. `--isolates-unlock-all` unlocks every user, including the users locked one by one.
+
+**Example:**
+
+```
+# cagefsctl --isolates-lock-all
+CloudLinux Isolates was locked for all users.
+```
+
+***
+
+##### List Locked Users
+
+```
+cagefsctl --isolates-list-locked
+```
+
+**Example:**
+
+```
+# cagefsctl --isolates-list-locked
+john
+jane
+
+# cagefsctl --isolates-lock-all
+# cagefsctl --isolates-list-locked
+All users: CloudLinux Isolates is locked for all users.
+```
+
+***
+
 #### Domain-Level Management
 
 ##### Enable Isolation for a Domain
@@ -548,6 +622,16 @@ $ isolatectl site-isolation enable --domain site1.com,site2.com
 * The user can only manage domains they own
 * CloudLinux Isolates must be allowed for the user by the server administrator
 * An invalid document root can be skipped without undoing other domains enabled in the same request. In that case, `isolatectl` exits non-zero and returns JSON with the skipped domain and reason in `message` and the account's currently isolated domains in `enabled_sites`. Check the response or use `isolatectl site-isolation list` after a multi-domain request rather than assuming every domain succeeded
+* If the administrator [locked](#locking-cloudlinux-isolates) CloudLinux Isolates for the user, the request changes nothing and exits non-zero with `"code": "managed_by_provider"`
+* Under standalone LiteSpeed, a change of isolation reloads the web server. A request that did so holds the user's next `enable` or `disable` off for 60 seconds: that request changes nothing and exits non-zero with `"code": "rate_limited"` and `retry_after`, the seconds left. Pass several domains in one `--domain` list to change them in one request. A request that reloaded nothing (Apache, or nothing to change) starts no waiting time
+
+```
+$ isolatectl site-isolation enable --domain example.com
+{"result": "Isolation of your websites is managed by your hosting provider", "code": "managed_by_provider"}
+
+$ isolatectl site-isolation disable --domain example.com
+{"result": "Isolation of your websites was changed too recently", "code": "rate_limited", "message": "Isolation of your websites was changed too recently; try again in 42 seconds", "retry_after": 42}
+```
 
 ***
 
@@ -571,6 +655,10 @@ Disables CloudLinux Isolates for one or more domains owned by the calling user.
 $ isolatectl site-isolation disable --domain example.com
 {"result": "success", "enabled_sites": []}
 ```
+
+**Notes:**
+
+* A locked user and the waiting time after a LiteSpeed reload are answered as for `enable` (see above)
 
 ***
 
