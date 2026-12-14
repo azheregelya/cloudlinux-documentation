@@ -15,7 +15,7 @@ When CloudLinux Isolates is enabled for a domain:
 
 * Each isolated website runs in its own isolated environment
 * PHP processes for isolated websites cannot access files from other websites
-* Crontab entries are automatically scoped to their respective document roots
+* Crontab entries are automatically scoped to their respective document roots (on Plesk, see [Plesk Scheduled Tasks in Isolated Websites](#plesk-scheduled-tasks-in-isolated-websites))
 * Existing PHP processes are gracefully terminated and restarted in the isolated environment
 * Per-domain PHP Selector configuration is automatically set up (inheriting user-level settings)
 
@@ -921,6 +921,82 @@ Node.js applications now run in the account's view.
 * Both commands restart the Node.js applications of every isolated website, so they move into their website's isolation or back to the account's view.
 * Enabling is refused while CloudLinux Isolates is not allowed on the server (see [Server-Wide Management](#server-wide-management)).
 * CRIU (fast application restart) is not supported for applications that run inside a website's isolation.
+
+***
+
+### Plesk Scheduled Tasks in Isolated Websites
+
+On Plesk, a scheduled task that points into an isolated website's folder runs inside that website's isolation. It sees only that website's files and runs on that website's PHP version. This is on by default; the administrator can turn it off server-wide (see below).
+
+#### Minimum Package Versions
+
+| Package | Minimum Version |
+| --- | --- |
+| <span class="notranslate">cagefs</span> | 7.6.61-1 |
+
+#### Which Tasks Are Covered
+
+A task is covered when all of these hold:
+
+* It is a **"Run a command"** task.
+* The subscription's SSH access is **forbidden** or **chrooted** (<span class="notranslate">`/bin/bash (chrooted)`</span>). Plesk runs the tasks of these subscriptions with <span class="notranslate">`/usr/local/psa/bin/chrootsh`</span>, which CageFS provides inside CageFS.
+* The command names a path inside **exactly one** isolated website's document root. The path can be absolute (<span class="notranslate">`/var/www/vhosts/example.com/blog.example.com/cron.php`</span>) or relative to the subscription's home directory (<span class="notranslate">`blog.example.com/cron.php`</span>). An option value such as <span class="notranslate">`--path=/var/www/vhosts/example.com/blog.example.com`</span> counts too.
+
+Anything else runs in the account's view, as before:
+
+* a command that names no isolated website's folder, or the folders of two different isolated websites;
+* a path the task builds at run time, such as <span class="notranslate">`$HOME/...`</span> or <span class="notranslate">`~/...`</span>, or a path through a symbolic link;
+* **"Run a PHP script"** tasks, including the **WP Toolkit** <span class="notranslate">wp-cron</span> task (Plesk starts these with <span class="notranslate">`/bin/sh`</span>, which CageFS does not change);
+* tasks of a subscription with full <span class="notranslate">`/bin/bash`</span> SSH access (Plesk starts these with <span class="notranslate">`/bin/bash`</span>);
+* a task started with Plesk's **Run Now** button;
+* commands run over SSH or with <span class="notranslate">`su`</span>.
+
+#### Workarounds
+
+* **WP Toolkit <span class="notranslate">wp-cron</span>.** Switch off WP Toolkit's own <span class="notranslate">wp-cron</span> task for the site. Then add a "Run a command" task that runs it, for example:
+
+  <div class="notranslate">
+
+  ```
+  /usr/bin/php /var/www/vhosts/example.com/blog.example.com/wp-cron.php
+  ```
+
+  </div>
+
+* **Subscriptions with full <span class="notranslate">`/bin/bash`</span> SSH access.** Set the subscription's SSH access to <span class="notranslate">`/bin/bash (chrooted)`</span>. Inside CageFS the chrooted shell is the same bash, so the users lose nothing, and their tasks become covered.
+* **Any task.** Prefix the command with <span class="notranslate">`cagefs_enter_site`</span> (see [Executing Commands in an Isolated Site Context](#executing-commands-in-an-isolated-site-context)).
+
+#### Enable or Disable (Administrator)
+
+<div class="notranslate">
+
+```
+cagefsctl --disable-isolates-plesk-cron
+cagefsctl --enable-isolates-plesk-cron
+```
+
+</div>
+
+**Example:**
+
+<div class="notranslate">
+
+```
+# cagefsctl --disable-isolates-plesk-cron
+Plesk scheduled tasks now run in the account's view.
+
+# cagefsctl --enable-isolates-plesk-cron
+Plesk scheduled tasks now run inside the isolation of the website their command points into.
+```
+
+</div>
+
+**Notes:**
+
+* The setting is server-wide and takes effect for the next task that starts. Package updates keep it.
+* Output, email notifications and exit status of a task are the same as before.
+* If a covered task cannot be started inside its website's isolation, it is not run: it exits with status 126 and prints <span class="notranslate">`CageFS: the task was not run: it could not start inside the isolation of <document root>`</span>. It does not fall back to the account's view.
+* A covered task sees only its website's files. If its command also writes to or reads from another website's folder (for example, <span class="notranslate">`>> /var/www/vhosts/example.com/httpdocs/cron.log`</span>), that path is not visible inside the isolation and the task fails. Keep such a task's paths inside its website, or turn the feature off.
 
 ***
 
